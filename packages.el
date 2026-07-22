@@ -73,3 +73,10 @@
 (package! gptel-magit :disable t)
 (package! visual-fill-column)
 (package! adaptive-wrap)
+
+;; [P0095 SQL+Jinja highlighting] -- Jinja2 mode for the templated ETL .sql
+;; files (etl/event-table-scripts/*.sql). Used as the inner mode of a small
+;; sql-mode + Jinja polymode. PAIRED WITH the my/sql-jinja-mode block in
+;; config.el: to remove this feature, delete BOTH (grep "P0095 SQL+Jinja").
+;; After adding/removing this line, run `doom sync' and restart Emacs.
+(package! jinja2-mode)

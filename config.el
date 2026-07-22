@@ -1155,7 +1155,7 @@ first when it is the current workspace."
     "C-S-m" (lambda () (interactive) (insert " %>% ")))
 
   ;; (load! "lisp/ess+/ess-history.el")
-  ;; (load! "lisp/ess+/ess-utils.el")
+  (load! "lisp/ess+/ess-utils.el")
   )
 
 
@@ -1552,3 +1552,129 @@ zap it."
          (concat (buffer-file-name) ":" (number-to-string (line-number-at-pos)))))
     (kill-new path-with-line-number)
     (message (concat path-with-line-number " copied to clipboard"))))
+
+;;; ---------------------------------------------------------------------------
+;;; [P0095 SQL+Jinja highlighting]  -- ETL table scripts
+;;; ---------------------------------------------------------------------------
+;; PAIRED WITH the `(package! jinja2-mode)' entry in ~/.doom.d/packages.el
+;; (same "P0095 SQL+Jinja" tag). To remove this feature, delete BOTH the
+;; packages.el line AND this block, then `doom sync' + restart. grep the tag
+;; across ~/.doom.d/ to find every piece.
+;;
+;; The .sql files under etl/event-table-scripts/ are NOT plain SQL: they carry
+;; a Jinja2 overlay -- {{ study_name }}, {% macro ... %}, {# comment #} -- that a
+;; dbt-style renderer expands before the SQL is sent to Snowflake. Plain
+;; sql-mode does not understand that overlay. The most visible breakage: an
+;; apostrophe inside a {# #} comment (e.g. "CTE's", "app's") looks to sql-mode
+;; like the opening quote of a string literal, so string-face highlighting
+;; bleeds across everything after it until the next stray quote.
+;;
+;; Fix: a small polymode with sql-mode as the HOST and the Jinja delimiters as
+;; INNER regions. Two inner span types, deliberately kept separate:
+;;
+;;   * {# ... #} comments -> a keyword-free fundamental-mode span that polymode
+;;     paints with comment-face via :adjust-face. We do NOT use jinja2-mode for
+;;     comments: its comment support is a *multiline font-lock keyword* with
+;;     font-lock-multiline never enabled, so multi-line {# #} blocks lose their
+;;     face under incremental (jit-lock) refontification -- they revert to plain
+;;     text as you scroll the cursor in and out. :adjust-face is reapplied by
+;;     polymode on every span refontification, so it is stable (it is the same
+;;     mechanism that keeps Rmd code-chunk backgrounds stable).
+;;
+;;   * {{ ... }} / {% ... %} code -> real jinja2-mode (prog-mode if that package
+;;     is ever missing -- no Jinja colours then, but still not SQL).
+;;
+;; HOSTMODE :protect-font-lock t is load-bearing. Without it poly-lock fontifies
+;; the WHOLE buffer with the host (sql-mode) first and then re-fontifies each
+;; inner span on top. That host sweep colours the comment prose as SQL (keywords
+;; like "union"/"and"/"count", numbers, quoted strings), and the fundamental-mode
+;; comment span has no keywords to clear them, so :adjust-face (which *appends*
+;; at low priority) only fills the gaps -- leaving SQL faces showing through the
+;; grey. protect-font-lock t skips the host sweep, so each span is fontified only
+;; by its own mode; sql-mode is narrowed to the SQL spans and never touches the
+;; comments (which also makes the original apostrophe string-bleed impossible).
+;;
+;; Activation is lazy, via auto-mode-alist: the polymode is defined the first
+;; time such a file is opened, so Doom startup stays cheap and polymode is not
+;; required until needed. The path regexp matches the DIRECTORY by name, so it
+;; applies across every P0095 git worktree, not just one checkout.
+;;
+;; Implementation note: the polymode is built by `eval'ing a quoted form at
+;; runtime (after polymode is required) instead of calling the define-* macros
+;; directly. This keeps those macros out of the byte-compile path, so config.el
+;; cannot fail to compile with "void-function define-hostmode" when polymode is
+;; not yet loaded.
+(defun my/sql-jinja-mode ()
+  "Major-mode selector: sql-mode host with a Jinja2 inner overlay (polymode).
+Used for the templated ETL table scripts under etl/event-table-scripts/.
+See the [P0095 SQL+Jinja highlighting] tag in packages.el for the paired dep."
+  (interactive)
+  (require 'polymode)
+  (unless (fboundp 'poly-sql-jinja-mode)
+    (let ((code (if (fboundp 'jinja2-mode) 'jinja2-mode 'prog-mode)))
+      (eval
+       `(progn
+          ;; protect-font-lock t => no whole-buffer host sweep; see block header.
+          (define-hostmode poly-sql-jinja-hostmode
+            :mode 'sql-mode
+            :protect-font-lock t)
+          ;; {# ... #}: painted with comment-face by polymode itself (stable on
+          ;; scroll), delimiters with comment-delimiter-face.
+          (define-innermode poly-sql-jinja-comment-innermode
+            :mode 'fundamental-mode
+            :head-matcher "{#"
+            :tail-matcher "#}"
+            :head-mode 'body
+            :tail-mode 'body
+            :adjust-face 'font-lock-comment-face
+            :head-adjust-face 'font-lock-comment-delimiter-face
+            :tail-adjust-face 'font-lock-comment-delimiter-face)
+          ;; {{ ... }} and {% ... %}: real Jinja highlighting. The base pattern
+          ;; is '?{[{%] / [}%]}'? -- the char classes exclude '#' so it never
+          ;; swallows a {# #} comment span, and the optional leading/trailing '
+          ;; absorbs a quote glued to the braces, as in the quote-splice idiom
+          ;; '{{ "', '".join(xs) }}'. Without that ' the quote is chopped into a
+          ;; host SQL span where it can't pair with its partner (which lives on
+          ;; the far side of the {{ }}), so sql-mode opens an unterminated
+          ;; string and bleeds string-face over everything up to the next {{.
+          ;;
+          ;; The head-matcher is a function rather than the bare regexp so it
+          ;; can SKIP any {{/{% that sits after a -- on the same line, i.e.
+          ;; inside a SQL line comment. Polymode builds a flat span partition,
+          ;; so a {{ }} inside a comment would otherwise carve the comment into
+          ;; three spans -- and the host SQL tail after }} would lose its
+          ;; comment face (keywords like "for" would light up) since the -- is
+          ;; stranded in the preceding span. By declining to match there, the
+          ;; whole comment line stays a single host span that sql-mode greys as
+          ;; one comment. Trade-off: {{ }} inside a comment gets no Jinja
+          ;; colors, which is fine -- it reads as comment prose. The tail needs
+          ;; no such guard: if the head is outside a comment, so is its }}.
+          (define-innermode poly-sql-jinja-code-innermode
+            :mode ',code
+            :head-matcher
+            (lambda (ahead)
+              (let ((search (if (< ahead 0) #'re-search-backward #'re-search-forward))
+                    result)
+                (while (and (not result) (funcall search "'?{[{%]" nil t))
+                  (let ((mb (match-beginning 0)) (me (match-end 0)))
+                    (unless (save-excursion
+                              (save-match-data
+                                (goto-char mb)
+                                (re-search-backward "--" (line-beginning-position) t)))
+                      (setq result (cons mb me)))))
+                result))
+            :tail-matcher "[}%]}'?"
+            :head-mode 'body
+            :tail-mode 'body)
+          (define-polymode poly-sql-jinja-mode
+            :hostmode 'poly-sql-jinja-hostmode
+            :innermodes '(poly-sql-jinja-comment-innermode
+                          poly-sql-jinja-code-innermode)))
+       t)))
+  (poly-sql-jinja-mode))
+
+(add-to-list 'auto-mode-alist
+             '("/event-table-scripts/[^/]*\\.sql\\'" . my/sql-jinja-mode))
+;;; ---------------------------------------------------------------------------
+;;; end [P0095 SQL+Jinja highlighting]
+;;; ---------------------------------------------------------------------------
