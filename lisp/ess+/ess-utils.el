@@ -6,7 +6,7 @@
   (ess-eval-linewise (dp-selected-text-or-word)))
 
 (defun dp-ess-str-word ()
-  "Get the 'str' of the word at point in the inferior R process."
+  "Get the `str' of the word at point in the inferior R process."
   (interactive)
   (let* ((section (dp-selected-text-or-word))
          (str-call (concat "str(" section ")")))
@@ -22,5 +22,5 @@
 
 (defun dp-selected-text-or-word ()
   (if (use-region-p)
-      (buffer-substring-no-properties (mark) (point))
+      (buffer-substring-no-properties (region-beginning) (region-end))
     (dp-ess-word-at-point-to-string)))
