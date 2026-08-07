@@ -1678,3 +1678,20 @@ See the [P0095 SQL+Jinja highlighting] tag in packages.el for the paired dep."
 ;;; ---------------------------------------------------------------------------
 ;;; end [P0095 SQL+Jinja highlighting]
 ;;; ---------------------------------------------------------------------------
+
+;;; ---------------------------------------------------------------------------
+;;; Markdown preview via grip (:lang (markdown +grip))
+;;; ---------------------------------------------------------------------------
+;; Toggle with `SPC m p'. Uses the go-grip backend (>= 0.9): renders locally
+;; (no GitHub API, no rate limits) with GitHub styling and mermaid support.
+;; Dark mode follows the OS appearance (prefers-color-scheme); `grip-theme'
+;; is ignored — go-grip 0.9 removed --theme, so ~/.local/bin/go-grip is a
+;; wrapper that strips that flag before exec'ing ~/go/bin/go-grip.
+(after! grip-mode
+  (setq grip-command 'go-grip
+        ;; Credentials from ~/.authinfo, only used if falling back to the
+        ;; Python `grip' backend (which renders via GitHub's API).
+        grip-github-user "dapritchard"
+        grip-github-password
+        (auth-source-pick-first-password :host "api.github.com"
+                                         :user "dapritchard")))
