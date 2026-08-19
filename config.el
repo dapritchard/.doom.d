@@ -1694,4 +1694,19 @@ See the [P0095 SQL+Jinja highlighting] tag in packages.el for the paired dep."
         grip-github-user "dapritchard"
         grip-github-password
         (auth-source-pick-first-password :host "api.github.com"
-                                         :user "dapritchard")))
+                                         :user "dapritchard"))
+
+  ;; `grip-start-process' opens the browser immediately after `start-process',
+  ;; racing the server's port bind — the first page load can hit "can't
+  ;; connect". Poll the port (up to ~5s) before handing the URL to the
+  ;; browser.
+  (defadvice! +grip--wait-for-server-a (fn url)
+    :around #'grip--browse-url
+    (cl-loop repeat 50
+             until (ignore-errors
+                     (delete-process
+                      (open-network-stream "grip-probe" nil
+                                           grip-preview-host grip--port))
+                     t)
+             do (sleep-for 0.1))
+    (funcall fn url)))
