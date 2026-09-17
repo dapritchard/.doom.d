@@ -1121,10 +1121,46 @@ first when it is the current workspace."
   "Return the path of the current package as a string."
   (plist-get (ess-r-package-info dir) :root))
 
+(defun dp-renv-root (&optional dir)
+  "Return the nearest directory at or above DIR containing renv.lock, or nil."
+  (locate-dominating-file (or dir default-directory) "renv.lock"))
+
 ;; FIXME: does this work for a remote process?
-(defun dp-r-package-or-project-root (&optional dir)
-  "Return the path of the current R package or project as a string."
-  (or (ess-r-package-root dir) (projectile-project-root dir)))
+(defun dp-r-startup-directory (&optional dir)
+  "Return the directory an R process should start in.
+Prefer the renv root, since the startup directory decides which
+.Rprofile (and hence which renv library) is activated. Fall back to
+the R package root, then the projectile project root."
+  (or (dp-renv-root dir)
+      (ess-r-package-root dir)
+      (projectile-project-root dir)))
+
+(defun dp-renv-lock-r-version (dir)
+  "Return the major.minor R version pinned in DIR's renv.lock, or nil."
+  (let ((lock (expand-file-name "renv.lock" dir)))
+    (when (file-readable-p lock)
+      (ignore-errors
+        (let* ((data (with-temp-buffer
+                       (insert-file-contents lock)
+                       (json-parse-buffer :object-type 'alist)))
+               (ver (alist-get 'Version (alist-get 'R data))))
+          (when (stringp ver)
+            (string-join (seq-take (split-string ver "\\.") 2) ".")))))))
+
+(defun dp-ess-r-check-renv-version ()
+  "Warn if the running R's major.minor differs from the renv.lock pin.
+Meant for `ess-r-post-run-hook', where `default-directory' is the
+process's startup directory."
+  (when-let* ((root (dp-renv-root default-directory))
+              (want (dp-renv-lock-r-version root))
+              (have (car (ess-get-words-from-vector
+                          "paste0(R.version$major, '.', R.version$minor)\n"))))
+    (let ((have-mm (string-join (seq-take (split-string have "\\.") 2) ".")))
+      (unless (string= want have-mm)
+        (display-warning
+         'ess
+         (format "renv.lock in %s pins R %s but this process is R %s (is direnv active for this buffer?)"
+                 (abbreviate-file-name root) want have))))))
 
 (after! ess
 
@@ -1134,8 +1170,11 @@ first when it is the current workspace."
         ess-auto-width 'window                                 ; synchronize R's "width" option to the window width
         ess-roxy-str "#'"                                      ; so Roxygen comments are #' not ##'
         inferior-R-args "--no-restore-data --no-save"          ; command line parameters when starting R
-        ;; ess-directory-function #'dp-r-package-or-project-root
-        ) ; suggest the package or project root when launching a new R process
+        ess-startup-directory-function #'dp-r-startup-directory ; start R in the renv/package/project root
+        ess-ask-for-ess-directory nil)                          ; ...without prompting
+
+  ;; warn when the R version doesn't match the project's renv.lock
+  (add-hook 'ess-r-post-run-hook #'dp-ess-r-check-renv-version)
 
   ;; prevent adding an additional hash to comments (i.e. so that comments are # not ##)
   (add-hook 'ess-mode-hook (lambda () (setq-local comment-add 0)))
