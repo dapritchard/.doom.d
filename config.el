@@ -1197,6 +1197,21 @@ process's startup directory."
   (load! "lisp/ess+/ess-utils.el")
   )
 
+;; R language server.  lsp-mode starts R in the project root, so an renv
+;; project's .Rprofile activates its private library, which won't contain
+;; `languageserver' and which also overrides R_LIBS_USER.  So: start R with
+;; `--no-init-file', record the real user library first, then source the
+;; project's .Rprofile ourselves (with its chatter sent to stderr, since
+;; stdout is the LSP channel) and append the user library.  The project's
+;; own packages still take precedence for completion and go-to-definition.
+;;
+;; NB: lsp-r.el passes the *value* of this variable to `lsp-stdio-connection'
+;; when it loads, so it must be set before then -- `after! lsp-r' is too late.
+;; A plain `setq' is fine: the later `defcustom' won't override it.
+(setq lsp-clients-r-server-command
+      '("R" "--slave" "--no-init-file" "--no-restore" "--no-save" "-e"
+        "ulib <- strsplit(Sys.getenv('R_LIBS_USER'), .Platform$path.sep)[[1]]; sink(stderr()); if (file.exists('.Rprofile')) source('.Rprofile'); sink(); .libPaths(c(.libPaths(), ulib)); languageserver::run()"))
+
 
 ;; Like the built-in `r-lintr' checker, but runs lintr from the directory
 ;; containing `.lintr', so project-level lintr configs are respected.
@@ -1335,7 +1350,9 @@ process's startup directory."
   ;; Add the `env' directory to the list of directories to ignore for the LSP
   ;; client under the assumption/convention that this is where virtual
   ;; environments will be stored in my Python projects
-  (add-to-list 'lsp-file-watch-ignored-directories "[/\\\\]venv\\'"))
+  (add-to-list 'lsp-file-watch-ignored-directories "[/\\\\]venv\\'")
+  ;; renv project libraries are large and never need watching
+  (add-to-list 'lsp-file-watch-ignored-directories "[/\\\\]renv\\'"))
 
 ;; (use-package! lsp-ui
 ;;   :config
