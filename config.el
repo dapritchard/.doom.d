@@ -913,6 +913,12 @@ This function is useful when added to the hook
 
 ;; magit -----------------------------------------------------------------------
 
+;; Doom enables the overlong-summary-line check (with a 50-char limit), which
+;; makes magit prompt before finishing a commit. Drop it so the length never
+;; prompts; keep the check for a missing blank line after the summary.
+(after! git-commit
+  (setq git-commit-style-convention-checks '(non-empty-second-line)))
+
 (defvar dp-magit-worktree--rev nil
   "The revision being checked out into a new worktree, for naming.
 Bound by `dp-magit-worktree--capture-rev' around
