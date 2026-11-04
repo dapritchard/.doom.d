@@ -1244,6 +1244,27 @@ process's startup directory."
   (setq-default flycheck-disabled-checkers '(r-lintr))
   (add-to-list 'flycheck-checkers 'r-lintr-project))
 
+;; Shrink "line too long" lints to a short squiggle at the limit instead of
+;; underlining the whole line.  Flycheck uses the server's exact range when
+;; one is given, so `flycheck-highlighting-mode' cannot do this.  This runs
+;; before `flycheck-add-overlay' (which is appended to the same hook) and
+;; must return nil so the overlay is still drawn.
+(defun dp--flycheck-trim-line-length-lint (err)
+  "Narrow ERR to two characters at the line-length limit.  Always return nil."
+  (when (equal (flycheck-error-id err) "line_length_linter")
+    (let* ((msg (flycheck-error-message err))
+           (limit (if (string-match "more than \\([0-9]+\\) characters" msg)
+                      (string-to-number (match-string 1 msg))
+                    80)))
+      (setf (flycheck-error-column err) (1+ limit)
+            (flycheck-error-end-line err) (flycheck-error-line err)
+            (flycheck-error-end-column err) (+ limit 3))))
+  nil)
+
+(after! flycheck
+  (add-hook 'flycheck-process-error-functions
+            #'dp--flycheck-trim-line-length-lint))
+
 
 ;; Haskell ---------------------------------------------------------------------
 
