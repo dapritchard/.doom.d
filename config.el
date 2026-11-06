@@ -62,6 +62,12 @@
 ;; https://discord.com/channels/406534637242810369/1273640403974750379/1273640403974750379
 (setq diff-hl-update-async nil)
 
+;; Peek at the diff for the hunk at point in an inline popup, without leaving
+;; the buffer for magit-status. Inside the popup, n/p (or ]/[) step through the
+;; file's hunks, r reverts and S stages (see `diff-hl-show-hunk-map'). "d" is
+;; free under SPC g; "h" is taken by `+vc/browse-at-remote-homepage'.
+(map! :leader :desc "Show hunk at point" "g d" #'diff-hl-show-hunk)
+
 ;; EPG/GPG configuration for macOS
 ;; Ensure Emacs can communicate with GPG agent properly
 (setq epg-pinentry-mode 'loopback)  ;; Allow Emacs to handle passphrase prompts
@@ -1155,12 +1161,6 @@ WORKTREE is the first argument of `magit-worktree-delete'.  This removes:
   (:keymaps 'doom-leader-git-map
    :wk-full-keys nil
    "w" '(magit-worktree :which-key "Git Worktrees"))
-  ;; ;; git-gutter seems to have been removed in favor of hl-diff
-  ;; (:keymaps 'doom-leader-git-map
-  ;;  :wk-full-keys nil
-  ;;  "d" '(git-gutter:popup-diff :which-key "Popup hunk diff")
-  ;;  "w" '(git-gutter:update-all-windows :which-key "Update window's gutter")
-  ;;  "W" '(git-gutter:update-all-windows :which-key "Update all window's gutters"))
 
   :config
   ;; Don't query for confirmation when the summary line is too long
@@ -1465,11 +1465,6 @@ process's startup directory."
               (when venv-path
                 (setq lsp-pyright-venv-path venv-path
                       lsp-pyright-python-executable-cmd (concat venv-path "/bin/python"))))))
-
-
-;; LaTeX -----------------------------------------------------------------------
-
-(add-hook 'latex-mode-hook #'git-gutter-mode)
 
 
 ;; LSP -------------------------------------------------------------------------
