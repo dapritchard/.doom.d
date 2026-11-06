@@ -668,14 +668,19 @@ This function is useful when added to the hook
     (+workspaces-switch-to-project-h (expand-file-name "~/Dev/org"))))
 
 (defun dp-workspace-switch-pw ()
-  "Switch to the pw file"
+  "Switch to the pw workspace, creating it if needed, and show the pw file.
+Creating the workspace under its final name directly is preferable to going
+through `+workspaces-switch-to-project-h' and renaming afterwards:
+treemacs-persp creates a \"Perspective <name>\" treemacs workspace on a
+0.1s timer after each perspective switch, and the gpg passphrase prompt for
+the pw file gives that timer time to fire under the interim name.  A rename
+after that leaves a treemacs workspace behind under the old name or, with
+the stock rename hook, duplicates the new one on every switch.  See
+`dp-treemacs-persp--on-perspective-rename'."
   (interactive)
-  (let ((+workspaces-switch-project-function
-         (lambda (_)
-           (progn (find-file (expand-file-name "~/Documents/pw.gpg"))
-                  (doom/window-maximize-buffer)))))
-    (+workspaces-switch-to-project-h (expand-file-name "~/Documents"))
-    (+workspace/rename "pw")))
+  (+workspace-switch "pw" t)
+  (find-file (expand-file-name "~/Documents/pw.gpg"))
+  (doom/window-maximize-buffer))
 
 (general-def 'doom-leader-workspace-map
   "c" #'dp-workspace-switch-config
@@ -750,6 +755,75 @@ This function is useful when added to the hook
 ;; (setq +treemacs-git-mode 'deferred)
 ;; (setq doom-themes-treemacs-theme "doom-atom")
 ;; (setq doom-themes-treemacs-theme "doom-colors")
+(defun dp-treemacs-persp--on-perspective-rename (_persp old-name new-name)
+  "Rename the treemacs workspace for perspective OLD-NAME to NEW-NAME.
+Used in place of `treemacs-persp--on-perspective-rename'.  Two cases need
+explicit handling here.  When no workspace exists yet for OLD-NAME -- a
+perspective renamed before treemacs-persp's post-switch timer has created
+one -- nothing is done; calling `treemacs-do-rename-workspace' with a nil
+workspace would instead open an interactive \"Rename:\" prompt from inside
+a hook.  When a workspace for NEW-NAME already exists, the old one is dropped
+rather than renamed; renaming regardless would leave two workspaces with the
+same name, and treemacs only ever finds the first, so the duplicates pile up
+in the persist file."
+  (let ((old-ws (treemacs--find-workspace-by-name
+                 (treemacs-persp--format-workspace-name old-name)))
+        (new-ws-name (treemacs-persp--format-workspace-name new-name)))
+    (when old-ws
+      (if (treemacs--find-workspace-by-name new-ws-name)
+          ;; Falls through to a rename only when this is the last workspace,
+          ;; which treemacs refuses to remove.
+          (unless (eq 'success (car-safe (treemacs-do-remove-workspace
+                                          (treemacs-workspace->name old-ws))))
+            (treemacs-do-rename-workspace old-ws new-ws-name))
+        (treemacs-do-rename-workspace old-ws new-ws-name)))))
+
+(defun dp-treemacs-prune-workspaces ()
+  "Drop treemacs workspaces that duplicate an earlier name or whose projects
+are all gone, then persist.  Treemacs itself never removes either kind: it
+only ever looks up the first workspace of a given name, and killing a
+perspective leaves its workspace in place, so a deleted worktree's
+workspace stays in the persist file until something removes it.  Remote
+project paths are assumed to exist, so they are never pruned."
+  (interactive)
+  (require 'treemacs)
+  (treemacs--maybe-load-workspaces)
+  (let* ((current (treemacs-current-workspace))
+         (seen nil)
+         (keep nil)
+         (dropped nil))
+    (dolist (ws treemacs--workspaces)
+      (let ((name (treemacs-workspace->name ws))
+            (projects (treemacs-workspace->projects ws)))
+        (if (or (member name seen)
+                (and projects
+                     (cl-every (lambda (project)
+                                 (let ((path (treemacs-project->path project)))
+                                   (and (not (file-remote-p path))
+                                        (not (file-exists-p path)))))
+                               projects)))
+            (push ws dropped)
+          (push name seen)
+          (push ws keep))))
+    (setq treemacs--workspaces (nreverse keep))
+    (unless (memq current treemacs--workspaces)
+      (setf (treemacs-current-workspace)
+            (or (treemacs--find-workspace-by-name (treemacs-workspace->name current))
+                (car treemacs--workspaces))))
+    (treemacs--persist)
+    (treemacs--invalidate-buffer-project-cache)
+    (treemacs-run-in-every-buffer
+     (when (memq (treemacs-current-workspace) dropped)
+       (treemacs--rerender-after-workspace-change)))
+    (dolist (ws dropped)
+      (run-hook-with-args 'treemacs-delete-workspace-functions ws))
+    (message "Pruned %d treemacs workspace(s); %d remain"
+             (length dropped) (length treemacs--workspaces))))
+
+(after! treemacs-persp
+  (advice-add 'treemacs-persp--on-perspective-rename
+              :override #'dp-treemacs-persp--on-perspective-rename))
+
 (after! treemacs
   (general-def 'evil-treemacs-state-map
   "C-=" #'text-scale-increase
@@ -1019,26 +1093,61 @@ trailing slashes."
               (string= root (file-name-as-directory (file-truename proot))))))
      (+workspace-list-names))))
 
+(defun dp-magit-worktree--under-p (path root)
+  "Return non-nil if PATH is ROOT or lies inside it, comparing truenames.
+Remote paths never match: resolving their truename could open a connection."
+  (and (not (file-remote-p path))
+       (let ((root (file-name-as-directory (file-truename root)))
+             (path (file-name-as-directory (file-truename path))))
+         (string-prefix-p root path))))
+
 (defun dp-magit-worktree--cleanup-on-delete (worktree &rest _)
-  "After deleting WORKTREE, drop its projectile entry and kill its workspace.
+  "After deleting WORKTREE, drop the Emacs state that still points at it.
 `magit-worktree-delete' handles the git side (prune, and returning to the
 primary worktree's status when you delete the one you are in) but leaves
-behind the stale projectile known-project entry and the now-orphaned persp
-workspace for the worktree.  This removes both.  WORKTREE is the first
-argument of `magit-worktree-delete'.
+behind everything Emacs accumulated while you worked in the worktree.
+WORKTREE is the first argument of `magit-worktree-delete'.  This removes:
 
-`projectile-remove-known-project' matches by exact string, and projectile
-stores roots abbreviated, so the path must be abbreviated to match.  The
-workspace is found by its project root, not its name (see
-`dp-magit-worktree--workspace-name-for'); `+workspace/kill' switches away
-first when it is the current workspace."
+- The projectile known-project entry.  `projectile-remove-known-project'
+  matches by exact string and projectile stores roots abbreviated, so the
+  path is abbreviated to match.
+- The lsp-mode session folder (persisted in `lsp-session-file'), so the
+  folder list does not accumulate dead roots.  Running servers need nothing:
+  Doom sets `lsp-keep-workspace-alive' to nil, so they exit once the
+  workspace kill below closes their last buffer.
+- Any treemacs workspace whose projects all live inside the worktree.
+  `+treemacs/toggle' creates one such workspace per perspective, and killing
+  the perspective only kills the treemacs buffer -- the workspace object
+  stays in `treemacs--workspaces' and gets persisted on exit.  Matched by
+  project path rather than perspective name so it survives renames.
+- `recentf-list' entries under the worktree.
+- The persp workspace, found by its project root rather than its name (see
+  `dp-magit-worktree--workspace-name-for'); `+workspace/kill' switches away
+  first when it is the current workspace.  Done last so the buffers (and
+  their lsp servers and R processes) are still around for the steps above."
   (when (stringp worktree)
-    (when (bound-and-true-p projectile-mode)
-      (projectile-remove-known-project
-       (file-name-as-directory (abbreviate-file-name (expand-file-name worktree)))))
-    (when (and (bound-and-true-p persp-mode) (fboundp '+workspace/kill))
-      (when-let ((ws-name (dp-magit-worktree--workspace-name-for worktree)))
-        (+workspace/kill ws-name)))))
+    (let* ((dir (file-name-as-directory (expand-file-name worktree)))
+           (under-p (lambda (path) (dp-magit-worktree--under-p path dir))))
+      (when (bound-and-true-p projectile-mode)
+        (projectile-remove-known-project (abbreviate-file-name dir)))
+      (when (and (featurep 'lsp-mode)
+                 (member (lsp-f-canonical dir) (lsp-session-folders (lsp-session))))
+        (lsp-workspace-folders-remove dir))
+      (when (featurep 'treemacs)
+        (dolist (ws (copy-sequence treemacs--workspaces))
+          (let ((projects (treemacs-workspace->projects ws)))
+            (when (and projects
+                       (cl-every (lambda (project)
+                                   (funcall under-p (treemacs-project->path project)))
+                                 projects))
+              ;; Returns `only-one-workspace' rather than erroring when this
+              ;; is the last workspace; nothing to do in that case.
+              (treemacs-do-remove-workspace (treemacs-workspace->name ws))))))
+      (when (boundp 'recentf-list)
+        (setq recentf-list (cl-remove-if under-p recentf-list)))
+      (when (and (bound-and-true-p persp-mode) (fboundp '+workspace/kill))
+        (when-let ((ws-name (dp-magit-worktree--workspace-name-for dir)))
+          (+workspace/kill ws-name))))))
 
 (use-package! magit
 
@@ -1092,7 +1201,8 @@ first when it is the current workspace."
   ;; Capture the checkout rev so worktrees named after a remote branch, tag, or
   ;; detached commit get a meaningful name instead of a random temp one.
   (advice-add 'magit--read-worktree-directory :around #'dp-magit-worktree--capture-rev)
-  ;; Deleting a worktree: also drop its projectile entry and kill its workspace.
+  ;; Deleting a worktree: also drop its projectile, lsp, treemacs and recentf
+  ;; state and kill its workspace.
   (advice-add 'magit-worktree-delete :after #'dp-magit-worktree--cleanup-on-delete))
 
 ;; A guide for setting up forge:
