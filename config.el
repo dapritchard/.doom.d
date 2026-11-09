@@ -73,10 +73,15 @@
 (setq epg-pinentry-mode 'loopback)  ;; Allow Emacs to handle passphrase prompts
 (setenv "GPG_AGENT_INFO" nil)       ;; Let GPG find the agent automatically
 
-;; swap the location of the meta and super keys
+;; swap the location of the meta and super keys. The mac-* variables are read by
+;; the emacs-mac port, the ns-* ones by the stock NS/Cocoa build (emacs-plus);
+;; setting both lets this config run unchanged on either.
 (setq mac-command-modifier 'meta
       mac-option-modifier 'super
-      mac-right-option-modifier 'super)
+      mac-right-option-modifier 'super
+      ns-command-modifier 'meta
+      ns-option-modifier 'super
+      ns-right-option-modifier 'super)
 
 ;; ;; In ~/.emacs.d/docs/faq.org it says that doom env already provides this
 ;; ;; functionality. See the "Doom can't find my executables/doesn't inherit the
@@ -987,7 +992,7 @@ project paths are assumed to exist, so they are never pruned."
 ;;; Key binding – “Shell (popup)” appears under  SPC o c
 ;;; ---------------------------------------------------------------------------
 (map! :leader
-      (:prefix ("o" . "open")
+      (:prefix "o"                      ; already labelled "open" by Doom
        :desc "Shell (popup)" "c" #'dp-+shell/toggle))
 
 
