@@ -1484,6 +1484,9 @@ process's startup directory."
   ;;  "g" 'org-mru-clock-goto
   ;;  "s" 'org-mru-clock-select-recent-task)
   :config
+  ;; Code lenses (the "N calls" / "N references" overlays above definitions)
+  ;; clutter the buffer; the same info is a `lsp-find-references' away
+  (setq lsp-lens-enable nil)
   ;; Add the `env' directory to the list of directories to ignore for the LSP
   ;; client under the assumption/convention that this is where virtual
   ;; environments will be stored in my Python projects
