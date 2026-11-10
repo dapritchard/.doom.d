@@ -1355,8 +1355,11 @@ process's startup directory."
      (error line-start (file-name) ":" line ":" column ": " (or "error" "warning") ": " (message) line-end))
     :modes (ess-r-mode inferior-ess-r-mode))
 
-  ;; Replace the default checker
-  (setq-default flycheck-disabled-checkers '(r-lintr))
+  ;; `r-lintr' is replaced by the project-aware checker defined above.
+  ;; `org-lint' runs inside the Emacs process on every idle pause, save and
+  ;; ESC, which blocks for about a second in a large Org file; run
+  ;; `M-x org-lint' by hand instead.
+  (setq-default flycheck-disabled-checkers '(r-lintr org-lint))
   (add-to-list 'flycheck-checkers 'r-lintr-project))
 
 ;; Shrink "line too long" lints to a short squiggle at the limit instead of
