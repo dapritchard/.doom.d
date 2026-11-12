@@ -1004,25 +1004,16 @@ project paths are assumed to exist, so they are never pruned."
 (after! git-commit
   (setq git-commit-style-convention-checks '(non-empty-second-line)))
 
-(defvar dp-magit-worktree--rev nil
-  "The revision being checked out into a new worktree, for naming.
-Bound by `dp-magit-worktree--capture-rev' around
-`magit--read-worktree-directory', because that function only forwards the
-rev to `magit-read-worktree-directory-function' when it is a local branch --
-so `dp-magit-read-worktree-directory-fullname' reads it from here to name
-worktrees for remote branches, tags, and raw/detached commits too.")
-
-(defun dp-magit-read-worktree-directory-fullname (prompt branch)
+(defun dp-magit-read-worktree-directory-fullname (prompt commit)
   "Read a worktree directory under `magit-read-worktree-offsite-directory'.
 Like `magit-read-worktree-directory-offsite', but the flat-name prefix is
 the FULL name of the repository's main worktree directory, never truncated
 at the first underscore.  The prefix is derived from the common git
 directory, so it is identical no matter which worktree this is called from
 \(and never accumulates when creating a worktree from within a worktree).
-The suffix is BRANCH, or -- when Magit passes no branch because the checkout
-target is not a local branch (a remote branch, tag, or detached commit) --
-the captured `dp-magit-worktree--rev', with slashes replaced by dashes.
-Only when no rev is available at all does it fall back to a temporary name."
+The suffix is COMMIT -- whatever revision Magit is checking out, be it a
+local or remote branch, a tag, or a raw commit -- with slashes replaced by
+dashes.  Only when COMMIT is nil does it fall back to a temporary name."
   (mkdir magit-read-worktree-offsite-directory t)
   (let* ((common (magit-git-string "rev-parse" "--path-format=absolute"
                                    "--git-common-dir"))
@@ -1030,21 +1021,13 @@ Only when no rev is available at all does it fall back to a temporary name."
                    (file-name-nondirectory
                     (directory-file-name (file-name-directory common)))
                  (file-name-nondirectory (directory-file-name default-directory))))
-         (prefix (concat repo "_"))
-         (rev (or branch dp-magit-worktree--rev)))
+         (prefix (concat repo "_")))
     (read-directory-name
      prompt magit-read-worktree-offsite-directory nil nil
-     (if rev
-         (concat prefix (string-replace "/" "-" rev))
+     (if commit
+         (concat prefix (string-replace "/" "-" commit))
        (file-name-nondirectory
         (make-temp-name (expand-file-name prefix magit-read-worktree-offsite-directory)))))))
-
-(defun dp-magit-worktree--capture-rev (orig rev branchp)
-  "Bind `dp-magit-worktree--rev' to REV around ORIG.
-Advice for `magit--read-worktree-directory' so the naming function can see
-the revision even when it is not a local branch (BRANCHP nil)."
-  (let ((dp-magit-worktree--rev rev))
-    (funcall orig rev branchp)))
 
 (defun dp-magit-worktree--suppress-visit (orig &rest args)
   "Call ORIG with `magit-diff-visit-directory' disabled.
@@ -1203,9 +1186,6 @@ WORKTREE is the first argument of `magit-worktree-delete'.  This removes:
   (advice-add 'magit-worktree-branch   :around #'dp-magit-worktree--suppress-visit)
   (advice-add 'magit-worktree-checkout :after #'dp-magit-worktree--open-in-workspace)
   (advice-add 'magit-worktree-branch   :after #'dp-magit-worktree--open-in-workspace)
-  ;; Capture the checkout rev so worktrees named after a remote branch, tag, or
-  ;; detached commit get a meaningful name instead of a random temp one.
-  (advice-add 'magit--read-worktree-directory :around #'dp-magit-worktree--capture-rev)
   ;; Deleting a worktree: also drop its projectile, lsp, treemacs and recentf
   ;; state and kill its workspace.
   (advice-add 'magit-worktree-delete :after #'dp-magit-worktree--cleanup-on-delete))
