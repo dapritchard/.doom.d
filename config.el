@@ -1159,6 +1159,25 @@ WORKTREE is the first argument of `magit-worktree-delete'.  This removes:
   ;; worktree command.
   (require 'magit-worktree))
 
+;; Release tags ----------------------------------------------------------------
+;; `magit-tag-release' parses every tag matching `magit-release-tag-regexp' with
+;; `version-to-list', which signals on any suffix that is not listed in
+;; `magit-tag-version-regexp-alist'. The stock regexp accepts an arbitrary
+;; "-word" suffix, so a single non-release tag such as "185-pre-stack" aborts
+;; the whole command. Only admitting the suffixes the alist can parse keeps the
+;; two in agreement, and such tags are simply not treated as releases.
+(after! magit-tag
+  (setq magit-release-tag-regexp
+        (rx bos
+            (group-n 1 (? (or (seq "v" (? "ersion")) (seq "r" (? "elease")))
+                          (? (any "-_/"))))
+            (group-n 2 (+ digit) (* "." (+ digit))
+                       (? (? (any "-._+"))
+                          (or "snapshot" "alpha" "beta" "pre" "rc")
+                          (? ".")
+                          (? (+ digit) (* "." (+ digit)))))
+            eos)))
+
 ;; Worktrees -------------------------------------------------------------------
 ;; These settings key off `magit-worktree', NOT `magit': the variables below are
 ;; defcustoms defined in magit-worktree.el, which loads lazily. Setting them from
