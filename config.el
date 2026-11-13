@@ -868,6 +868,45 @@ project paths are assumed to exist, so they are never pruned."
    "o" #'exchange-point-and-mark
    "C-M-o" #'evil-sp-override))
 
+(defvar +evil--delete-char-keep-kill nil
+  "When non-nil, `+evil--delete-char-register' leaves the register alone.")
+
+(defun +evil--delete-char-register (register)
+  "Return the register a single-character delete should use.
+REGISTER is the one given explicitly, as in \"ax, and is honored when non-nil.
+Otherwise this is the black hole register, which keeps the character out of
+the kill ring and (since kills are synced to it) the system clipboard. Visual
+state is exempt because \"x\" there runs these same commands but deletes the
+whole selection, where it should save the text just as \"d\" does."
+  (or register
+      (unless (or +evil--delete-char-keep-kill (evil-visual-state-p))
+        ?_)))
+
+(defadvice! +evil-delete-char-to-black-hole-a (fn beg end &optional type register &rest args)
+  "Send the character deleted by \"x\" to the black hole register.
+See `+evil--delete-char-register' for which register is chosen.
+
+Advising the commands is preferred to rebinding \"x\" because
+`evil-smartparens' and `evil-org' each install their own \"x\" binding in a
+minor mode map, which would shadow a binding made in the normal state map."
+  :around '(evil-delete-char evil-sp-delete-char)
+  (apply fn beg end type (+evil--delete-char-register register) args))
+
+(defadvice! +evil-org-delete-char-to-black-hole-a (fn count beg end &optional type register &rest args)
+  "Send the character deleted by \"x\" in Org buffers to the black hole register.
+This is separate from `+evil-delete-char-to-black-hole-a' because
+`evil-org-delete-char' takes a leading COUNT argument."
+  :around #'evil-org-delete-char
+  (apply fn count beg end type (+evil--delete-char-register register) args))
+
+(defadvice! +evil-sp-substitute-keep-kill-a (fn &rest args)
+  "Let \"s\" keep saving the replaced character, as `evil-substitute' does.
+`evil-sp-substitute' is implemented in terms of `evil-sp-delete-char', so
+without this it would behave differently from \"s\" in non-strict buffers."
+  :around #'evil-sp-substitute
+  (let ((+evil--delete-char-keep-kill t))
+    (apply fn args)))
+
 ;; the "Smartparens config" section of
 ;; ~/.emacs.d/modules/config/default/config.el has a section that calls
 ;; `sp-pair' for the (), [], and {} pairs with an argument to `:unless' that has
