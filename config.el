@@ -1947,3 +1947,31 @@ See the [P0095 SQL+Jinja highlighting] tag in packages.el for the paired dep."
                      t)
              do (sleep-for 0.1))
     (funcall fn url)))
+
+;;; ---------------------------------------------------------------------------
+;;; espanso text expansions
+;;; ---------------------------------------------------------------------------
+(defvar dp-espanso-match-file
+  (expand-file-name "~/Library/Application Support/espanso/match/base.yml")
+  "The espanso match file holding the user's text expansions.")
+
+(defun dp-espanso-edit-matches ()
+  "Visit the espanso match file, ready to add a static expansion.
+Point is left at the end of the first block of entries under `matches:',
+which holds the plain trigger/replace pairs.  New expansions are nearly
+always of that kind, so this is a more useful landing spot than the end of
+the file, where the dynamic (date, shell) matches live.  Editing the file
+directly is preferable to a prompt-driven command since the existing
+triggers stay in view and multi-line or quoted replacements need no special
+handling; espanso reloads the file on save."
+  (interactive)
+  (find-file dp-espanso-match-file)
+  (goto-char (point-min))
+  (if (and (re-search-forward "^matches:" nil t)
+           (re-search-forward "^[ \t]*$" nil t))
+      (end-of-line 0)
+    (goto-char (point-max))))
+
+(map! :leader
+      (:prefix "o"
+       :desc "Espanso matches" "e" #'dp-espanso-edit-matches))
