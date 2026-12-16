@@ -1370,6 +1370,10 @@ process's startup directory."
 
   ;; (load! "lisp/ess+/ess-history.el")
   (load! "lisp/ess+/ess-utils.el")
+
+  ;; attach a script buffer to its own project's R process rather than to
+  ;; whichever process happens to be the only one running
+  (advice-add 'ess-request-a-process :around #'dp-ess-request-a-process--prefer-project)
   )
 
 ;; R language server.  lsp-mode starts R in the project root, so an renv
