@@ -62,10 +62,12 @@
 ;;   :recipe (:host github :repo "xenodium/shell-maker" :files ("shell-maker*.el")))
 ;; (package! chatgpt-shell
 ;;   :recipe (:host github :repo "xenodium/chatgpt-shell" :files ("chatgpt-shell*.el")))
+;; Not byte-compiled: the package omits org from Package-Requires, so straight
+;; compiles it against Emacs's bundled org, whose inlined org-element accessors
+;; misread the element format of the newer org that Doom loads at runtime.
 (package! anki-editor
-  :recipe (:host github :repo "louietan/anki-editor"))
-(package! org-anki
-  :recipe (:host github :repo "eyeinsky/org-anki"))
+  :recipe (:host github :repo "anki-editor/anki-editor"
+           :build (:not compile)))
 (package! snakemake-mode
   :recipe (:host github :repo "kyleam/snakemake-mode"))
 (package! gptel-prompts

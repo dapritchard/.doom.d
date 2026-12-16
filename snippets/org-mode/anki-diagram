@@ -1,0 +1,11 @@
+# -*- mode: snippet -*-
+# name: anki tikz-cd diagram (LaTeX image)
+# key: ankicd
+# condition: t
+# expand-env: ((yas-indent-line 'fixed))
+# --
+#+begin_export html
+[$$]\begin{tikzcd}
+$0
+\end{tikzcd}[/$$]
+#+end_export

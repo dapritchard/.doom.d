@@ -652,9 +652,25 @@ This function is useful when added to the hook
 
 ;; anki-editor -----------------------------------------------------------------
 
+;; Org files are the source of truth for cards; edits made inside Anki are not
+;; pulled back. Math is exported as MathJax (\( \) / \[ \]) so it renders on
+;; every client, including phones. Commutative diagrams go through Anki's
+;; LaTeX-image mode instead: wrap them in a raw HTML export block (snippet key
+;; `ankicd') so the [$$]...[/$$] source reaches Anki untouched.
+;;
+;; The package has no autoloads, so list the commands to defer loading.
+;; `anki-editor-mode' is not enabled from a hook because enabling it pings
+;; AnkiConnect, which errors whenever Anki desktop is not running.
 (use-package! anki-editor
+  :commands (anki-editor-mode
+             anki-editor-insert-note
+             anki-editor-push-notes
+             anki-editor-push-new-notes
+             anki-editor-push-note-at-point
+             anki-editor-delete-note-at-point
+             anki-editor-gui-browse)
   :config
-  (setq anki-editor-create-decks nil
+  (setq anki-editor-latex-style 'mathjax
         anki-editor-org-tags-as-anki-tags t))
 
 
