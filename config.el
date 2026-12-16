@@ -673,6 +673,34 @@ This function is useful when added to the hook
   (setq anki-editor-latex-style 'mathjax
         anki-editor-org-tags-as-anki-tags t))
 
+(defvar dp-anki-directory (expand-file-name "~/Dev/org/anki/")
+  "Directory whose org files hold every Anki card.")
+
+;; One command for the whole collection, so a study session ends with a single
+;; push no matter how many deck files were touched. `org-map-entries' accepts a
+;; list of files as its scope, and anki-editor skips notes whose ANKI_NOTE_HASH
+;; matches their content, so pushing every file costs only the changed notes.
+;; Files already open are read from their buffers, unsaved edits included, and
+;; anki-editor saves every buffer whose IDs or hashes it rewrites.
+(defun dp-anki-push-all ()
+  "Push new and changed notes from every org file in `dp-anki-directory'."
+  (interactive)
+  (require 'anki-editor)
+  (anki-editor-push-notes
+   (directory-files dp-anki-directory t "\\`[^.#].*\\.org\\'")))
+
+;; `SPC m a' would be the natural Anki prefix but Doom gives it to attachments,
+;; so the cards commands live under C.
+(map! :after org
+      :map org-mode-map
+      :localleader
+      (:prefix ("C" . "anki cards")
+       "p" #'dp-anki-push-all
+       "P" #'anki-editor-push-note-at-point
+       "n" #'anki-editor-insert-note
+       "d" #'anki-editor-delete-note-at-point
+       "b" #'anki-editor-gui-browse))
+
 
 ;; switch workspace shortcuts --------------------------------------------------
 
